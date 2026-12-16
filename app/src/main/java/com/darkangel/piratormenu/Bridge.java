@@ -9,7 +9,42 @@ import rikka.shizuku.Shizuku;
 
 /** Exposed to the HTML as window.DarkAngelBridge. Only touches the game's own folder. */
 public class Bridge {
-    static final String GAME = "com.abstractsoft.hybridanimals";
+    static final String DEFAULT_GAME = "com.abstractsoft.hybridanimals";
+    static volatile String game = DEFAULT_GAME;
+
+    private static String fix(String p) {
+        return p == null ? null : p.replace("/" + DEFAULT_GAME + "/", "/" + game + "/");
+    }
+
+    /** Returns "OK:" + base64, or "ERR:" + a readable reason. */
+    @JavascriptInterface
+    public String readFile(String path) {
+        try {
+            path = fix(path);
+            if (!safe(path)) return "ERR:Path not allowed: " + path;
+            String st = shizukuStatus();
+            if (!st.equals("ready")) return "ERR:Shizuku is " + st + ". Start it, then tap button 2.";
+            byte[] data = output("cat", path);
+            if (data.length > 0) return "OK:" + Base64.encodeToString(data, Base64.NO_WRAP);
+            String dir = path.substring(0, path.lastIndexOf('/'));
+            return "ERR:Nothing read from " + path + "\nFolder contains:\n"
+                    + new String(output("sh", "-c", "ls -l \"$0\" 2>&1", dir), "UTF-8");
+        } catch (Throwable e) {
+            Throwable c = e.getCause() != null ? e.getCause() : e;
+            return "ERR:" + c;
+        }
+    }
+
+    private static byte[] output(String... cmd) throws Exception {
+        Process p = start(cmd);
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        try (java.io.InputStream in = p.getInputStream()) {
+            byte[] buf = new byte[8192];
+            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+        }
+        p.waitFor();
+        return out.toByteArray();
+    }
 
     @JavascriptInterface
     public String shizukuStatus() {
@@ -26,29 +61,34 @@ public class Bridge {
 
     @JavascriptInterface
     public boolean exists(String path) {
-        try { return safe(path) && run(null, "test", "-e", path) == 0; }
+        try { path = fix(path); return safe(path) && run(null, "test", "-e", path) == 0; }
         catch (Exception e) { return false; }
     }
 
     @JavascriptInterface
     public boolean writeFile(String path, String b64) {
         try {
+            path = fix(path);
             if (!safe(path)) return false;
             byte[] data = Base64.decode(b64, Base64.DEFAULT);
-            run(null, "am", "force-stop", GAME);
+            run(null, "am", "force-stop", game);
             run(null, "sh", "-c", "[ -f \"$0\" ] && cp \"$0\" \"$0.bak\"", path);
             return run(data, "sh", "-c", "cat > \"$0\"", path) == 0;
         } catch (Exception e) { return false; }
     }
 
     private static boolean safe(String p) {
-        return p != null && p.contains("/" + GAME + "/") && !p.contains("..");
+        return p != null && p.contains("/" + game + "/") && !p.contains("..");
+    }
+
+    private static Process start(String... cmd) throws Exception {
+        Method m = Shizuku.class.getDeclaredMethod("newProcess", String[].class, String[].class, String.class);
+        m.setAccessible(true);
+        return (Process) m.invoke(null, cmd, null, null);
     }
 
     private static int run(byte[] input, String... cmd) throws Exception {
-        Method m = Shizuku.class.getDeclaredMethod("newProcess", String[].class, String[].class, String.class);
-        m.setAccessible(true);
-        Process p = (Process) m.invoke(null, cmd, null, null);
+        Process p = start(cmd);
         try (OutputStream o = p.getOutputStream()) { if (input != null) o.write(input); }
         return p.waitFor();
     }
