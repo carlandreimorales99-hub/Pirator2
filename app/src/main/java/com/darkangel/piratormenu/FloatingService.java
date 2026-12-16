@@ -7,7 +7,6 @@ import android.os.*;
 import android.view.*;
 import android.webkit.*;
 import android.widget.*;
-import androidx.webkit.WebViewAssetLoader;
 
 public class FloatingService extends Service {
     private WindowManager wm;
@@ -30,6 +29,7 @@ public class FloatingService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        Bridge.game = getSharedPreferences("pm", 0).getString("game", Bridge.DEFAULT_GAME);
         if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("pm", "Pirator Menu", NotificationManager.IMPORTANCE_LOW));
         }
@@ -87,14 +87,14 @@ public class FloatingService extends Service {
         bar.addView(close, new LinearLayout.LayoutParams(dp(44), -1));
         panel.addView(bar, new LinearLayout.LayoutParams(-1, dp(34)));
 
-        final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
-                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
-        web = new WebView(this);
+                web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
-                return loader.shouldInterceptRequest(r.getUrl());
+                if (!"appassets.androidplatform.net".equals(r.getUrl().getHost()) || !"/assets/index.html".equals(r.getUrl().getPath())) return null;
+                try { return new WebResourceResponse("text/html", "utf-8", getAssets().open("index.html")); }
+                catch (java.io.IOException e) { return null; }
             }
         });
         web.addJavascriptInterface(new Bridge(), "DarkAngelBridge");
